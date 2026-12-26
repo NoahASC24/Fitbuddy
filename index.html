@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rank Up Fitness</title>
+<meta name="claude:search" content="A shared workout tracker with a nine-tier rank ladder. People log workouts with a title, description, optional video and achievement, and post short motivational messages. Days off use a pass or lower the rank.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1f5;--card:#fff;--ink:#14203a;--mute:#56627a;--line:#cbd3e0;--act:#2447d6;--green:#12753a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#101829;--card:#1a243a;--ink:#edf1f8;--mute:#a3aec4;--line:#34415e;--act:#7c96ff;--green:#55d98a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#101829;--card:#1a243a;--ink:#edf1f8;--mute:#a3aec4;--line:#34415e;--act:#7c96ff;--green:#55d98a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:20px 16px 48px}
+h1,h2,h3{font-family:'Barlow Condensed','Arial Narrow',sans-serif;line-height:1.1;margin:0 0 8px}h1{font-size:3rem}h2{font-size:1.7rem}h3{font-size:1.4rem}
+section,article,dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 16px}
+#ladder{display:flex;gap:4px;align-items:flex-end;height:90px;margin:12px 0}
+#ladder i{flex:1;border-radius:3px 3px 0 0;opacity:.25}#ladder i.on{opacity:1}#ladder i.now{outline:3px solid var(--ink)}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input:not([type=checkbox]),textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px}
+.check{display:flex;gap:10px;font-weight:400}.check input{width:20px;height:20px;flex:none}
+button{font:600 1rem Barlow,system-ui,sans-serif;background:var(--act);color:var(--card);border:0;border-radius:6px;padding:10px 18px;margin-top:10px;cursor:pointer}
+button[aria-pressed=false]{background:transparent;color:var(--act);border:1px solid var(--act)}button:disabled{opacity:.5}
+video{width:100%;max-height:420px;border-radius:6px;background:#000}
+.mute{color:var(--mute);margin:4px 0}.win{color:var(--green);font-weight:600}
+p,h3{overflow-wrap:anywhere;white-space:pre-wrap}dialog{max-width:min(480px,92vw)}
+</style>
+</head>
+<body>
+<main>
+<h1>Rank Up Fitness</h1>
+<p class="mute" id="status"></p>
+<section id="login"><h2>Log in</h2><label for="email">Email</label><input id="email" type="email" autocomplete="username"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><button id="go">Log in</button></section>
+<div id="app" hidden>
+<section>
+<h2 id="rank">Iron</h2>
+<div id="ladder" role="img"></div>
+<p id="stats"></p>
+<p class="mute">10 points per workout day, 20 with a video or an icky-day skip. You hold one pass, refilled every 5 days. A missed day uses it, or costs 15 points. Each rank is 50 points.</p>
+</section>
+<section>
+<h2>Log today’s workout</h2>
+<label for="name">Your display name</label><input id="name" maxlength="30">
+<label for="title">Title</label><input id="title" maxlength="80">
+<label for="desc">Description</label><textarea id="desc" rows="3" maxlength="600"></textarea>
+<div id="vidbox"><label for="video">Video (up to 50 MB)</label><input type="file" id="video" accept="video/*"></div>
+<label class="check"><input type="checkbox" id="icky"><span>Feeling icky? Skip uploading a video today but still get double the points.</span></label>
+<label for="ach" class="win">Did you achieve something today? Show it off!</label><input id="ach" maxlength="160">
+<button id="post" disabled>Post workout</button>
+<p id="note" role="status"></p>
+</section>
+<section>
+<h2>Send some motivation</h2>
+<label for="msg">Everyone who opens the page in the next 12 hours will see it</label><input id="msg" maxlength="200">
+<button id="send" disabled>Broadcast message</button>
+<p id="sent" role="status"></p>
+</section>
+<button id="all" aria-pressed="true">Everyone’s workouts</button> <button id="mine" aria-pressed="false">My history</button>
+<p class="mute" id="empty">No workouts yet.</p>
+<div id="feed"></div>
+<button id="out" aria-pressed="false">Log out</button>
+</div>
+</main>
+<dialog id="pop"><h2>Today’s motivation</h2><div id="msgs"></div><button id="close">Let’s go</button></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Paste your two values from Supabase here. The publishable/anon key is safe to share; never use the secret key.
+const SUPABASE_URL='https://hdamnvcxaihfbmutfehh.supabase.co';
+const SUPABASE_KEY='sb_publishable_XRW5z7zfUSL98y41NALDBQ_kIb4ZptE';
+const $=id=>document.getElementById(id);
+const RANKS=[['Iron','#6b7280'],['Bronze','#a9672f'],['Silver','#98a6b8'],['Gold','#d6a211'],['Platinum','#1f9fb0'],['Diamond','#8b6ce0'],['Ascendant','#1f9d63'],['Immortal','#c02f5b'],['Radiant','#f2c14e']];
+const posts=new Map(),cards=new Map();
+let db,uid,onlyMine=false,popped=false;
+const day=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+
+function score(){
+  const best={};
+  for(const p of posts.values())if(p.uid===uid)best[p.date]=Math.max(best[p.date]||0,p.double?20:10);
+  const dates=Object.keys(best).sort();
+  let pts=0,pass=1;
+  if(dates.length){
+    const d=new Date(dates[0]+'T12:00'),today=day();
+    for(let i=0;day(d)<=today;i++,d.setDate(d.getDate()+1)){
+      if(i&&i%5===0)pass=1;
+      const k=day(d);
+      if(best[k])pts+=best[k];
+      else if(k<today){if(pass)pass=0;else pts=Math.max(0,pts-15)}
+    }
+  }
+  return{pts,pass}
+}
+function renderRank(){
+  const{pts,pass}=score(),r=Math.min(8,Math.floor(pts/50));
+  $('rank').textContent=RANKS[r][0];
+  $('ladder').setAttribute('aria-label',`Rank ${r+1} of 9`);
+  $('ladder').replaceChildren(...RANKS.map(([n,c],i)=>{const b=el('i','',(i<=r?'on':'')+(i===r?' now':''));b.style.cssText=`background:${c};height:${20+i*10}%`;b.title=n;return b}));
+  $('stats').textContent=`${pts} points. ${pass} pass day ready. `+(r<8?`${(r+1)*50-pts} points to ${RANKS[r+1][0]}.`:'Top rank reached.');
+}
+function card(p){
+  const a=el('article');
+  const when=new Date(p.date+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+  a.append(el('h3',p.title),el('p',`${p.name}, ${when}, ${p.double?20:10} points`,'mute'),el('p',p.desc));
+  if(p.video){const v=el('video');v.controls=true;v.preload='metadata';v.playsInline=true;db.storage.from('videos').createSignedUrl(p.video,86400).then(({data})=>{if(data)v.src=data.signedUrl;else v.replaceWith(el('p','Video no longer available.','mute'))});a.append(v)}
+  if(p.ach)a.append(el('p','Achievement: '+p.ach,'win'));
+  return a
+}
+function renderFeed(){
+  const list=[...posts].filter(([,p])=>!onlyMine||p.uid===uid).sort((a,b)=>b[1].ts-a[1].ts);
+  const feed=$('feed'),keep=list.map(([k,p])=>cards.get(k)||cards.set(k,card(p)).get(k));
+  [...feed.children].forEach(c=>{if(!keep.includes(c))c.remove()});
+  keep.forEach((c,i)=>{if(feed.children[i]!==c)feed.insertBefore(c,feed.children[i]||null)});
+  $('empty').hidden=list.length>0;
+  renderRank();
+}
+for(const id of['all','mine'])$(id).onclick=()=>{onlyMine=id==='mine';$('all').setAttribute('aria-pressed',!onlyMine);$('mine').setAttribute('aria-pressed',onlyMine);renderFeed()};
+$('icky').onchange=e=>{$('video').disabled=e.target.checked;if(e.target.checked)$('video').value=''};
+$('close').onclick=()=>$('pop').close();
+
+const fail=e=>'Couldn’t save: '+(e&&e.message||'please try again')+'.';
+const ok=r=>{if(r.error)throw r.error;return r.data};
+async function saveMe(extra){ok(await db.from('profiles').upsert({uid,name:$('name').value.trim(),...extra}))}
+$('post').onclick=async()=>{
+  const name=$('name').value.trim(),title=$('title').value.trim(),file=$('video').files[0],icky=$('icky').checked;
+  if(!name||!title){$('note').textContent='Add your name and a title first.';return}
+  if(file&&file.size>50*1024*1024){$('note').textContent='That video is over 50 MB. Trim or compress it.';return}
+  $('post').disabled=true;$('note').textContent=file?'Uploading video…':'Posting…';
+  try{
+    await saveMe({});
+    const video=file&&!icky?ok(await db.storage.from('videos').upload(uid+'/'+Date.now()+'-'+file.name.replace(/[^\w.]/g,'_'),file)).path:'';
+    ok(await db.from('posts').insert({data:{name,title,desc:$('desc').value.trim(),ach:$('ach').value.trim(),video,double:!!video||icky,date:day(),ts:Date.now()}}));
+    await load();
+    if(video)await prune();
+    for(const i of['title','desc','ach','video'])$(i).value='';
+    $('icky').checked=false;$('video').disabled=false;
+    $('note').textContent='Posted. Nice work.';
+  }catch(e){$('note').textContent=fail(e)}
+  $('post').disabled=false;
+};
+$('send').onclick=async()=>{
+  const msg=$('msg').value.trim();
+  if(!msg||!$('name').value.trim()){$('sent').textContent='Add your display name and a message first.';return}
+  try{await saveMe({msg,msg_at:Date.now()});$('msg').value='';$('sent').textContent='Broadcast sent.'}
+  catch(e){$('sent').textContent=fail(e)}
+};
+
+// Keeps the 20 newest videos (both people combined). Entries and points stay.
+async function prune(){
+  const old=[...posts.values()].filter(p=>p.video).sort((a,b)=>b.ts-a.ts).slice(20).map(p=>p.video);
+  if(!old.length)return;
+  const {error}=await db.storage.from('videos').remove(old);
+  if(error)$('status').textContent='Posted, but old videos weren’t removed: '+error.message;
+}
+async function load(){
+  try{
+    const people=ok(await db.from('profiles').select('*'));
+    ok(await db.from('posts').select('*').order('id',{ascending:false}).limit(1000)).forEach(r=>posts.set(r.id,{...r.data,uid:r.uid}));
+    const me=people.find(u=>u.uid===uid);
+    if(me&&!$('name').value)$('name').value=me.name;
+    const fresh=people.filter(u=>u.msg&&Date.now()-u.msg_at<432e5).sort((a,b)=>b.msg_at-a.msg_at);
+    if(!popped&&fresh.length){$('msgs').replaceChildren(...fresh.map(u=>el('p',`${u.msg}\nfrom ${u.name}`)));$('pop').showModal()}
+    popped=true;$('status').textContent='';renderFeed();
+  }catch(e){$('status').textContent='Couldn’t load: '+e.message}
+}
+async function start(){
+  const {data:{session}}=await db.auth.getSession();
+  $('login').hidden=!!session;$('app').hidden=!session;
+  if(session){uid=session.user.id;$('post').disabled=$('send').disabled=false;await load()}
+}
+$('go').onclick=async()=>{
+  const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('pw').value});
+  if(error)$('status').textContent=error.message;else start();
+};
+$('out').onclick=async()=>{await db.auth.signOut();location.reload()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid)load()});
+if(SUPABASE_URL.startsWith('https')){db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);start()}
+else $('status').textContent='Setup needed: add your Supabase URL and key to index.html.';
+renderRank();
+</script>
+</body>
+</html>
